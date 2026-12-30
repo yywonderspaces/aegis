@@ -1,5 +1,5 @@
-// Builds the Claude Cal page. The gap rules, dates and plan names are lifted from ../index.html at
-// build time, so Claude Cal and Aegis always agree on what counts as a gap.
+// Builds the Aegis Cal page. The gap rules, dates and plan names are lifted from ../index.html at
+// build time, so Aegis Cal and Aegis always agree on what counts as a gap.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
@@ -52,8 +52,8 @@ const page = (extra) => {
   const js = (engineJs + core + extra + read('src/ui.js')).replace(/<\/script/gi, '<\\/script');
   const hash = createHash('sha256').update(js).digest('base64');
   const csp = `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${hash}'; connect-src https://zeylpxzxlvrewcbkpeeo.supabase.co`;
-  return `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">\n<meta http-equiv="Content-Security-Policy" content="${csp}">\n<title>Claude Cal</title>\n<style>${read('src/style.css')}</style></head>\n<body><div id="app"></div><script>${js}</script></body></html>\n`;
+  return `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">\n<meta http-equiv="Content-Security-Policy" content="${csp}">\n<title>Aegis Cal</title>\n<style>${read('src/style.css')}</style></head>\n<body><div id="app"></div><script>${js}</script></body></html>\n`;
 };
 writeFileSync(new URL('dist/index.html', here), page(''));
 writeFileSync(new URL('dist/demo.html', here), page(read('src/demo.js'))); // made-up clients, never shipped in the app
-console.log(`Built Claude Cal with ${wanted.size} definitions from Aegis (${Math.round(engine.length / 1024)} KB)`);
+console.log(`Built Aegis Cal with ${wanted.size} definitions from Aegis (${Math.round(engine.length / 1024)} KB)`);

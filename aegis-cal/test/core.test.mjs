@@ -89,3 +89,10 @@ test('appointments from Aegis: created, changed, cancelled, and hand changes res
   assert.deepEqual(plan([], [e], mem, [], false), [0, 0, 0, '']);
   assert.deepEqual(plan([], [e], mem, [], true, w.end + 1), [0, 0, 0, '']);
 });
+test('notes written under the old name are taken over, not doubled', () => {
+  const now = `${Core.START}\nA\n${Core.END}`, old = now.replaceAll('Aegis Cal', 'Claude Cal'), notes = `Parking\n\n${old}`;
+  assert.equal(Core.noteState(notes, now, old), 'changed');
+  assert.equal(Core.writeNotes(notes, now), `Parking\n\n${now}`);
+  assert.equal(Core.noteState(notes.replace('\nA\n', '\nmine\n'), now, old), 'edited');
+  assert.equal(Core.noteState(now, now, old), 'same');
+});

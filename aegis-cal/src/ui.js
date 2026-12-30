@@ -1,4 +1,4 @@
-// The Claude Cal window. Everything that touches Apple Calendar goes through `bridge` (mac/main.swift).
+// The Aegis Cal window. Everything that touches Apple Calendar goes through `bridge` (mac/main.swift).
 (() => {
   const DAY = 86400000, LOOK_AHEAD = 42;
   const native = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.cal;
@@ -50,14 +50,14 @@
     S.apptKept = plan.kept;
     return plan;
   }
-  // Appointments scheduled in Aegis live in the Claude Cal calendar, shown where they really are now.
+  // Appointments scheduled in Aegis live in the Aegis Cal calendar, shown where they really are now.
   function apptEvents() {
     const skip = new Set(planAppts().kept.filter(k => k.why !== 'moved').map(k => k.id));
     return Core.collectAppointments(S.clients).filter(a => a.end >= Date.now() && !skip.has(a.id)).map(a => {
       const o = S.own.find(x => x.tag === `appt/${a.id}`);
       const now = o && P.appts[a.id] === a.sig ? { start: o.start, end: o.end } : {};
       return { key: `appt/${a.id}`, own: true, exists: !!o, sig: a.sig, id: a.id, client: a.client, kind: a.kind, title: a.title, start: a.start, end: a.end, location: a.location, notes: o ? o.notes : '',
-        allDay: false, attendees: [], hasInvitees: false, hasAlert: true, writable: true, calendar: 'Claude Cal', ...now };
+        allDay: false, attendees: [], hasInvitees: false, hasAlert: true, writable: true, calendar: 'Aegis Cal', ...now };
     });
   }
 
@@ -216,17 +216,17 @@
   }
 
   function view() {
-    if (S.access !== 'full') return [welcome('Connect Apple Calendar', 'Claude Cal reads your appointments and adds notes to them. Your calendar stays in Apple Calendar.',
-      S.access === 'denied' ? h('p', { className: 'error' }, 'Calendar access is off. Turn on full access for Claude Cal in System Settings, Privacy & Security, Calendars. Then reopen Claude Cal.')
+    if (S.access !== 'full') return [welcome('Connect Apple Calendar', 'Aegis Cal reads your appointments and adds notes to them. Your calendar stays in Apple Calendar.',
+      S.access === 'denied' ? h('p', { className: 'error' }, 'Calendar access is off. Turn on full access for Aegis Cal in System Settings, Privacy & Security, Calendars. Then reopen Aegis Cal.')
         : h('button', { className: 'primary', onclick: async () => { S.access = await bridge('requestAccess'); if (S.access === 'full') sync(false); render(); } }, 'Allow calendar access'))];
     if (S.signedIn === false) return [signIn()];
-    if (S.signedIn === null) return [welcome('Claude Cal', S.error || 'Reading Aegis and your calendar…', S.error && h('button', { className: 'primary', onclick: () => sync(false) }, 'Try again'))];
+    if (S.signedIn === null) return [welcome('Aegis Cal', S.error || 'Reading Aegis and your calendar…', S.error && h('button', { className: 'primary', onclick: () => sync(false) }, 'Try again'))];
     if (!P.calendars) return [welcome('Which calendars hold client appointments?', 'Notes are only added to appointments in the calendars you tick. Leave out any calendar you share, because other people on it can read the notes.', calendarPicker(true))];
     const tab = (id, label, n) => h('button', { className: S.tab === id ? 'tab on' : 'tab', onclick: () => { S.tab = id; render(); } }, label, n ? h('span', { className: 'count' }, n) : null);
     const KEPT = { moved: 'You moved this in Apple Calendar. Change it in Aegis too.', deleted: 'You deleted this in Apple Calendar. Cancel it in Aegis too.' };
     const tips = [...S.apptKept.filter(k => KEPT[k.why]).map(k => ({ title: k.title, start: k.start, text: KEPT[k.why] })), ...Core.calendarTips(S.items)];
     return [
-      h('header', {}, h('h1', {}, 'Claude Cal'),
+      h('header', {}, h('h1', {}, 'Aegis Cal'),
         h('nav', {}, tab('appointments', 'Appointments', S.items.filter(i => i.client && i.state !== 'same').length), tab('follow', 'Follow-ups', S.follow.length), tab('tips', 'Suggestions', tips.length), tab('settings', 'Settings')),
         h('span', { className: 'status' }, S.busy ? 'Syncing…' : S.message || (S.lastSync ? `Synced ${time(+S.lastSync)}` : '')),
         h('button', { className: 'primary', disabled: S.busy, onclick: () => sync(true) }, 'Sync now')),
@@ -307,9 +307,9 @@
     const preview = h('pre', {}, item.wanted);
     box.append(h('h3', {}, item.separate ? 'Goes into a separate private entry' : 'Goes into the appointment notes'));
     if (item.exposed) box.append(h('p', { className: 'error' }, 'Someone is invited to this appointment and may be able to read the notes already in it. Remove them now.'));
-    else if (e.hasInvitees) box.append(h('p', { className: 'muted' }, 'Other people are invited, and invitees can read an appointment\'s notes. Claude Cal keeps these in your own Claude Cal calendar at the same time.'));
-    else if (!e.writable) box.append(h('p', { className: 'muted' }, 'This calendar is read only, so the notes go into your Claude Cal calendar at the same time.'));
-    if (item.state === 'edited' && !item.exposed) box.append(h('p', { className: 'warn' }, 'These notes were changed in Apple Calendar, so syncing leaves them alone. Updating here replaces that change. Your own notes outside the Claude Cal section stay.'));
+    else if (e.hasInvitees) box.append(h('p', { className: 'muted' }, 'Other people are invited, and invitees can read an appointment\'s notes. Aegis Cal keeps these in your own Aegis Cal calendar at the same time.'));
+    else if (!e.writable) box.append(h('p', { className: 'muted' }, 'This calendar is read only, so the notes go into your Aegis Cal calendar at the same time.'));
+    if (item.state === 'edited' && !item.exposed) box.append(h('p', { className: 'warn' }, 'These notes were changed in Apple Calendar, so syncing leaves them alone. Updating here replaces that change. Your own notes outside the Aegis Cal section stay.'));
     box.append(preview, h('div', { className: 'actions' },
       item.exposed ? h('button', { className: 'primary', disabled: S.busy, onclick: () => act(() => clearItem(item), 'Notes removed') }, 'Remove notes from the invitation')
         : h('button', { className: 'primary', disabled: S.busy, onclick: () => act(() => writeItem(S.items.find(i => i.key === item.key)), 'Notes added to your calendar') }, item.state === 'new' ? 'Add to calendar' : 'Update calendar'),
@@ -322,7 +322,7 @@
   function follow() {
     const kept = Object.fromEntries(S.kept.map(k => [k.id, k]));
     return h('main', { className: 'page' }, h('h2', {}, 'Follow-ups from Aegis'),
-      h('p', { className: 'muted' }, P.followOn ? 'These are all-day entries in your Claude Cal calendar with a 9 am alert. They change when Aegis changes.' : 'Follow-up dates from Referrals and Projects. Turn this on to put them in a new calendar named Claude Cal, with a 9 am alert.'),
+      h('p', { className: 'muted' }, P.followOn ? 'These are all-day entries in your Aegis Cal calendar with a 9 am alert. They change when Aegis changes.' : 'Follow-up dates from Referrals and Projects. Turn this on to put them in a new calendar named Aegis Cal, with a 9 am alert.'),
       h('div', { className: 'actions' }, h('button', { className: P.followOn ? '' : 'primary', disabled: S.busy, onclick: () => { P.followOn = !P.followOn; savePrefs(); P.followOn ? sync(true) : render(); } }, P.followOn ? 'Stop updating' : 'Add to my calendar'),
         h('label', { className: 'inline' }, h('input', { type: 'checkbox', checked: P.reviews, onchange: (e) => { P.reviews = e.target.checked; savePrefs(); planFollow(); render(); } }), 'Also reviews due in the next two months')),
       S.follow.length ? S.follow.map(f => h('div', { className: 'card' }, h('b', {}, f.title), h('small', {}, Aegis.fmtDate(f.date), kept[f.id] ? (kept[f.id].why === 'moved' ? ` · You moved this to ${Aegis.fmtDate(kept[f.id].movedTo)}. Change it in Aegis too.` : ' · You deleted this from your calendar.') : ''), h('p', {}, f.notes)))
@@ -333,13 +333,13 @@
   }
   function settings() {
     return h('main', { className: 'page' }, h('h2', {}, 'Calendars with client appointments'), h('p', { className: 'muted' }, 'Leave out any calendar you share, because other people on it can read the notes.'), calendarPicker(false),
-      h('h2', {}, 'Sync'), h('label', { className: 'inline' }, h('input', { type: 'checkbox', checked: P.auto, onchange: (e) => { P.auto = e.target.checked; savePrefs(); } }), 'Sync every 15 minutes while Claude Cal is open'),
-      h('p', { className: 'muted' }, 'Syncing adds appointments you schedule in Aegis, and updates follow-ups and notes you have already added. Claude Cal reads Aegis and never changes it.'),
+      h('h2', {}, 'Sync'), h('label', { className: 'inline' }, h('input', { type: 'checkbox', checked: P.auto, onchange: (e) => { P.auto = e.target.checked; savePrefs(); } }), 'Sync every 15 minutes while Aegis Cal is open'),
+      h('p', { className: 'muted' }, 'Syncing adds appointments you schedule in Aegis, and updates follow-ups and notes you have already added. Aegis Cal reads Aegis and never changes it.'),
       h('button', { onclick: async () => { await bridge('saveSession', { value: '' }); session = null; S.signedIn = false; S.clients = []; S.items = []; render(); } }, 'Sign out of Aegis'));
   }
 
   let timer;
-  window.claudeCalChanged = () => { clearTimeout(timer); timer = setTimeout(() => { if (S.signedIn && S.lastSync && Date.now() - S.lastSync > 5000) sync(P.auto); }, 3000); };
+  window.aegisCalChanged = () => { clearTimeout(timer); timer = setTimeout(() => { if (S.signedIn && S.lastSync && Date.now() - S.lastSync > 5000) sync(P.auto); }, 3000); };
   setInterval(() => { if (P.auto && S.signedIn) sync(true); }, 15 * 60000);
   (async () => {
     render();

@@ -4,8 +4,10 @@ import EventKit
 import Security
 import WebKit
 
-let marker = "── Claude Cal ──"
-let tagScheme = "claudecal"
+// The app was first called Claude Cal. The old names are still read, so nothing is lost or doubled.
+let markers = ["── Aegis Cal ──", "── Claude Cal ──"]
+let tagScheme = "aegiscal", oldTagScheme = "claudecal"
+let calendarName = "Aegis Cal", oldName = "Claude Cal"
 struct Failure: LocalizedError { let text: String; init(_ t: String) { text = t }; var errorDescription: String? { text } }
 
 final class CalendarBridge {
@@ -32,17 +34,20 @@ final class CalendarBridge {
     }
     func hasInvitees(_ e: EKEvent) -> Bool { (e.attendees ?? []).contains { !$0.isCurrentUser } }
 
-    /* Claude Cal's own calendar holds follow-ups and private prep entries. */
+    /* Aegis Cal's own calendar holds follow-ups and private prep entries. */
     func ownCalendar(create: Bool) throws -> EKCalendar? {
-        if let id = defaults.string(forKey: "ownCalendar"), let c = store.calendar(withIdentifier: id) { return c }
-        if let c = store.calendars(for: .event).first(where: { $0.title == "Claude Cal" && $0.allowsContentModifications }) {
-            defaults.set(c.calendarIdentifier, forKey: "ownCalendar"); return c
+        let mine = store.calendars(for: .event).filter { $0.allowsContentModifications }
+        let saved = defaults.string(forKey: "ownCalendar").flatMap { store.calendar(withIdentifier: $0) }
+        if let c = saved ?? mine.first(where: { $0.title == calendarName }) ?? mine.first(where: { $0.title == oldName }) {
+            if c.title == oldName { c.title = calendarName; try? store.saveCalendar(c, commit: true) }
+            defaults.set(c.calendarIdentifier, forKey: "ownCalendar")
+            return c
         }
         guard create else { return nil }
         let icloud = store.sources.first { $0.sourceType == .calDAV && $0.title.lowercased().contains("icloud") }
         guard let source = icloud ?? store.defaultCalendarForNewEvents?.source ?? store.sources.first(where: { $0.sourceType == .local }) else { throw Failure("No calendar account was found.") }
         let c = EKCalendar(for: .event, eventStore: store)
-        c.title = "Claude Cal"; c.source = source; c.color = NSColor.systemRed
+        c.title = calendarName; c.source = source; c.color = NSColor.systemRed
         try store.saveCalendar(c, commit: true)
         defaults.set(c.calendarIdentifier, forKey: "ownCalendar")
         return c
@@ -50,8 +55,8 @@ final class CalendarBridge {
     static let tagPrefix = "\(tagScheme)://entry/"
     static func tagURL(_ t: String) -> URL? { t.addingPercentEncoding(withAllowedCharacters: .alphanumerics).flatMap { URL(string: tagPrefix + $0) } }
     static func tag(_ u: URL?) -> String? {
-        guard let s = u?.absoluteString, s.hasPrefix(tagPrefix) else { return nil }
-        return String(s.dropFirst(tagPrefix.count)).removingPercentEncoding
+        guard let s = u?.absoluteString, let p = [tagPrefix, "\(oldTagScheme)://entry/"].first(where: { s.hasPrefix($0) }) else { return nil }
+        return String(s.dropFirst(p.count)).removingPercentEncoding
     }
     func tag(_ e: EKEvent) -> String? { Self.tag(e.url) }
     func ownEvents() throws -> [EKEvent] {
@@ -70,7 +75,7 @@ final class CalendarBridge {
 
     func call(_ method: String, _ a: [String: Any]) throws -> Any? {
         let open = ["status", "loadState", "saveState", "loadSession", "saveSession"]
-        if !open.contains(method) && access != "full" { throw Failure("Claude Cal does not have calendar access.") }
+        if !open.contains(method) && access != "full" { throw Failure("Aegis Cal does not have calendar access.") }
         switch method {
         case "status": return access
         case "calendars":
@@ -100,7 +105,7 @@ final class CalendarBridge {
             let e = try find(a)
             guard let notes = a["notes"] as? String, let expected = a["expected"] as? String else { throw Failure("The notes are missing.") }
             guard (e.notes ?? "") == expected else { throw Failure("This appointment changed in Apple Calendar. Sync and try again.") }
-            if hasInvitees(e) && notes.contains(marker) { throw Failure("Other people are invited, so notes were not added.") }
+            if hasInvitees(e) && markers.contains(where: { notes.contains($0) }) { throw Failure("Other people are invited, so notes were not added.") }
             e.notes = notes.isEmpty ? nil : notes
             try store.save(e, span: .thisEvent, commit: true)
             return nil
@@ -132,7 +137,7 @@ final class CalendarBridge {
             let id = a["eventId"] as? String
             for e in try ownEvents() where tag(e) == t && (id == nil || e.eventIdentifier == id) { try store.remove(e, span: .thisEvent, commit: true) }
             return nil
-        case "loadState": return try? String(contentsOf: Self.stateFile, encoding: .utf8)
+        case "loadState": return (try? String(contentsOf: Self.stateFile, encoding: .utf8)) ?? (try? String(contentsOf: Self.oldStateFile, encoding: .utf8))
         case "saveState":
             try FileManager.default.createDirectory(at: Self.stateFile.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data((a["value"] as? String ?? "").utf8).write(to: Self.stateFile, options: .atomic)
@@ -154,8 +159,9 @@ final class CalendarBridge {
         default: throw Failure("Unknown request.")
         }
     }
-    static let stateFile = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Claude Cal/state.json")
-    static let keychain: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "Claude Cal", kSecAttrAccount as String: "aegis"]
+    static let oldStateFile = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Claude Cal/state.json")
+    static let stateFile = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Aegis Cal/state.json")
+    static let keychain: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "Aegis Cal", kSecAttrAccount as String: "aegis"]
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
@@ -172,7 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 740), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "Claude Cal"
+        window.title = "Aegis Cal"
         window.minSize = NSSize(width: 640, height: 480)
         window.isReleasedWhenClosed = false
         window.contentView = web
@@ -182,7 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         NSApp.activate(ignoringOtherApps: true)
         web.loadFileURL(page, allowingReadAccessTo: page)
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: calendar.store, queue: .main) { [weak self] _ in
-            self?.web.evaluateJavaScript("window.claudeCalChanged && window.claudeCalChanged()", completionHandler: nil)
+            self?.web.evaluateJavaScript("window.aegisCalChanged && window.aegisCalChanged()", completionHandler: nil)
         }
     }
     func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool { window.makeKeyAndOrderFront(nil); return true }
@@ -209,7 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             items.forEach { m.addItem(withTitle: $0.0, action: $0.1, keyEquivalent: $0.2) }
             i.submenu = m; bar.addItem(i)
         }
-        menu("Claude Cal", [("Hide Claude Cal", #selector(NSApplication.hide(_:)), "h"), ("Quit Claude Cal", #selector(NSApplication.terminate(_:)), "q")])
+        menu("Aegis Cal", [("Hide Aegis Cal", #selector(NSApplication.hide(_:)), "h"), ("Quit Aegis Cal", #selector(NSApplication.terminate(_:)), "q")])
         menu("Edit", [("Undo", Selector(("undo:")), "z"), ("Cut", #selector(NSText.cut(_:)), "x"), ("Copy", #selector(NSText.copy(_:)), "c"), ("Paste", #selector(NSText.paste(_:)), "v"), ("Select All", #selector(NSText.selectAll(_:)), "a")])
         menu("Window", [("Close", #selector(NSWindow.performClose(_:)), "w"), ("Minimise", #selector(NSWindow.performMiniaturize(_:)), "m")])
         NSApp.mainMenu = bar
@@ -218,6 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
 if CommandLine.arguments.contains("--self-test") {
     for t in ["follow/ref-a1-b2", "prep/ABC:12@icloud.com|1798602064000", "prep/陈 é%2F"] where CalendarBridge.tag(CalendarBridge.tagURL(t)) != t { print("tag failed: \(t)"); exit(1) }
+    guard CalendarBridge.tag(URL(string: "claudecal://entry/follow%2Fa")) == "follow/a" else { print("old tag failed"); exit(1) }
     guard Bundle.main.url(forResource: "index", withExtension: "html") != nil, Bundle.main.object(forInfoDictionaryKey: "NSCalendarsFullAccessUsageDescription") != nil else { print("bundle incomplete"); exit(1) }
     print("self-test passed"); exit(0)
 }

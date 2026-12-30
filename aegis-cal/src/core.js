@@ -1,7 +1,10 @@
 // Pure logic: no calendar, network or page access, so it can be tested on its own.
 const Core = (() => {
-  const START = '── Claude Cal ──';
-  const END = '── end of Claude Cal ──';
+  const START = '── Aegis Cal ──';
+  const END = '── end of Aegis Cal ──';
+  // The app was first called Claude Cal. Its notes are still recognised, and take the new name when next synced.
+  const OLD_START = '── Claude Cal ──', OLD_END = '── end of Claude Cal ──';
+  const renamed = (s) => String(s || '').split(OLD_START).join(START).split(OLD_END).join(END);
   const OPEN_CASE = ['1 - Going to Open', '2 - Already Open'];
   const KINDS = Aegis.APPOINTMENT_TYPES;
 
@@ -127,7 +130,7 @@ const Core = (() => {
     return (choice.products[gap.id] || '').trim() || ACTIONS[gap.id] || '';
   }
   function buildBlock(client, settings, choice) {
-    const clean = (s) => String(s).split(START).join('').split(END).join('').trim();
+    const clean = (s) => renamed(s).split(START).join('').split(END).join('').trim();
     const gaps = usableGaps(client, settings).filter(g => choice.gapIds.includes(g.id));
     const cases = openCases(client, settings).map(casePlans).filter(Boolean);
     const lines = [START, `Type: ${choice.kind}`];
@@ -141,7 +144,7 @@ const Core = (() => {
 
   /* ---- the user's own notes always survive ---- */
   function readNotes(notes) {
-    const text = String(notes || '').replace(/\r\n?/g, '\n');
+    const text = renamed(notes).replace(/\r\n?/g, '\n');
     const s = text.indexOf(START), e = text.indexOf(END);
     if (s < 0 && e < 0) return { own: text, block: null, broken: false };
     if (s >= 0 && e > s && text.indexOf(START, s + 1) < 0 && text.indexOf(END, e + 1) < 0) {
@@ -157,8 +160,9 @@ const Core = (() => {
     const r = readNotes(notes);
     if (r.broken) return 'edited';
     if (!r.block) return lastWritten ? 'edited' : 'new';
-    if (sameText(r.block, wanted)) return 'same';
-    if (lastWritten && sameText(r.block, lastWritten)) return 'changed';
+    const old = String(notes).includes(OLD_START), untouched = !!lastWritten && sameText(r.block, renamed(lastWritten));
+    if (sameText(r.block, wanted)) return old && untouched ? 'changed' : 'same';
+    if (untouched) return 'changed';
     return 'edited';
   }
 
@@ -201,7 +205,7 @@ const Core = (() => {
     }
     return out.sort((a, b) => a.date.localeCompare(b.date));
   }
-  // existing: events Claude Cal made, [{ id, date, title, notes }]. memory: { id: { due, date } } as last written.
+  // existing: events Aegis Cal made, [{ id, date, title, notes }]. memory: { id: { due, date } } as last written.
   function planFollowUps(wanted, existing, memory, canDelete) {
     const plan = { create: [], update: [], remove: [], kept: [] };
     const have = new Map();
