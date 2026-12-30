@@ -1,0 +1,20 @@
+name: Claude Cal
+on:
+  push:
+    paths: ['claude-cal/**', '.github/workflows/claude-cal.yml']
+permissions:
+  contents: read
+jobs:
+  mac-app:
+    runs-on: macos-15-intel # arm64 machines were at capacity; build.sh makes a universal app either way
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm test
+        working-directory: claude-cal
+      - run: ./mac/build.sh
+        working-directory: claude-cal
+      - uses: actions/upload-artifact@v4
+        with: { name: claude-cal, path: claude-cal/dist/Claude Cal.zip, if-no-files-found: error }

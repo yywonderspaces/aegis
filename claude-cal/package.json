@@ -1,0 +1,7 @@
+{
+  "name": "claude-cal",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs", "build:aegis": "node build-aegis.mjs", "test": "node build.mjs && node --test test/*.test.mjs" },
+  "devDependencies": { "acorn": "8.14.0", "esbuild": "0.25.0" }
+}
