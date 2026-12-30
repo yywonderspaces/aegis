@@ -1,7 +1,7 @@
-name: Claude Cal
+name: Aegis Cal
 on:
   push:
-    paths: ['claude-cal/**', '.github/workflows/claude-cal.yml']
+    paths: ['aegis-cal/**', '.github/workflows/aegis-cal.yml']
 permissions:
   contents: read
 jobs:
@@ -13,8 +13,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci && npm test
-        working-directory: claude-cal
+        working-directory: aegis-cal
       - run: ./mac/build.sh
-        working-directory: claude-cal
+        working-directory: aegis-cal
       - uses: actions/upload-artifact@v4
-        with: { name: claude-cal, path: claude-cal/dist/Claude Cal.zip, if-no-files-found: error }
+        with: { name: aegis-cal, path: aegis-cal/dist/Aegis Cal.zip, if-no-files-found: error }
