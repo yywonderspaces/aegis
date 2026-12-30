@@ -3,7 +3,7 @@ const Core = (() => {
   const START = '── Claude Cal ──';
   const END = '── end of Claude Cal ──';
   const OPEN_CASE = ['1 - Going to Open', '2 - Already Open'];
-  const KINDS = ['First meeting', 'Annual review', 'Protection review', 'Investment & retirement', 'Estate planning', 'Proposal & closing', 'Policy delivery', 'Claim or servicing', 'Catch-up'];
+  const KINDS = Aegis.APPOINTMENT_TYPES;
 
   const norm = (s) => String(s || '').toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const hasWords = (text, words) => !!words && ` ${text} `.includes(` ${words} `);
@@ -120,7 +120,7 @@ const Core = (() => {
   // choice: { kind, gapIds, products: { gapId: text }, extra }
   function defaultChoice(event, client, settings) {
     const gaps = usableGaps(client, settings), all = client ? Aegis.computeGaps(client, settings) : [];
-    const kind = guessKind(event, client, all, openCases(client, settings));
+    const kind = event.kind || guessKind(event, client, all, openCases(client, settings));
     return { kind, gapIds: defaultGapIds(kind, gaps), products: {}, extra: '' };
   }
   function solutionFor(gap, choice) {
@@ -220,6 +220,35 @@ const Core = (() => {
     return plan;
   }
 
+  /* ---- appointments scheduled in Aegis ---- */
+  function collectAppointments(clients) {
+    return clients.flatMap(c => (c.appointments || []).filter(a => a && a.id && !isNaN(Aegis.appointmentStart(a))).map(a => {
+      const w = { id: a.id, client: c, kind: KINDS.includes(a.type) ? a.type : 'Catch-up', title: `${a.type || 'Appointment'}: ${c.name}`, start: Aegis.appointmentStart(a), end: Aegis.appointmentEnd(a), location: a.location || '' };
+      return { ...w, sig: JSON.stringify([w.title, w.start, w.end, w.location]) };
+    })).sort((a, b) => a.start - b.start);
+  }
+  // memory: { id: sig } as last written. Past appointments are never touched.
+  // others: the user's own appointments [{ start, clientId }], so one already in the calendar is not added twice.
+  function planAppointments(wanted, existing, memory, others, canDelete, now) {
+    const plan = { create: [], update: [], remove: [], kept: [] };
+    const have = new Map(existing.map(e => [e.id, e]));
+    for (const w of wanted) {
+      const e = have.get(w.id);
+      have.delete(w.id);
+      if (w.end < now) continue;
+      const same = memory[w.id] === w.sig;
+      if (!e) {
+        if (same) plan.kept.push({ ...w, why: 'deleted' });
+        else if (others.some(o => o.clientId === w.client.id && Math.abs(o.start - w.start) < 60000)) plan.kept.push({ ...w, why: 'already' });
+        else plan.create.push(w);
+      } else if (e.start !== w.start || e.end !== w.end) {
+        if (same) plan.kept.push({ ...w, why: 'moved' }); else plan.update.push(w);
+      } else if (!same && (e.title !== w.title || (e.location || '') !== w.location)) plan.update.push(w);
+    }
+    if (canDelete) plan.remove.push(...[...have.values()].filter(e => e.end >= now));
+    return plan;
+  }
+
   /* ---- suggestions about the calendar ---- */
   function calendarTips(items) {
     const tips = [], add = (e, text) => tips.push({ key: e.key, title: e.title, start: e.start, text });
@@ -240,5 +269,5 @@ const Core = (() => {
   }
 
   return { START, END, KINDS, matchClient, guessKind, usableGaps, defaultGapIds, defaultChoice, openCases, casePlans, productNames, solutionFor,
-    ACTIONS, agendaFor, briefFor, buildBlock, readNotes, writeNotes, noteState, collectFollowUps, planFollowUps, calendarTips, norm };
+    ACTIONS, agendaFor, briefFor, buildBlock, readNotes, writeNotes, noteState, collectFollowUps, planFollowUps, collectAppointments, planAppointments, calendarTips, norm };
 })();

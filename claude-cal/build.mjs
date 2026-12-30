@@ -13,11 +13,12 @@ const src = aegis.match(/<script type="text\/plain" id="aegis-source">([\s\S]*?)
 const build = aegis.match(/<script type="text\/plain" id="aegis-build" data-src-hash="([^"]+)">([\s\S]*?)<\/script>/);
 let h = 0x811c9dc5;
 for (let i = 0; i < src.length; i++) { h ^= src.charCodeAt(i); h = Math.imul(h, 0x01000193); }
-if ((h >>> 0).toString(16) + ':' + src.length !== build[1]) throw new Error('Aegis source changed since its last build. Rebuild Aegis first.');
+if ((h >>> 0).toString(16) + ':' + src.length !== build[1]) throw new Error('Aegis source changed since its last build. Run `npm run build:aegis` first.');
 const code = gunzipSync(Buffer.from(build[2].replace(/\s+/g, ''), 'base64')).toString('utf8');
 
 const ROOTS = ['computeGaps', 'todayISO', 'addMonthsISO', 'fmtDate', 'calcAge', 'nextBirthdayInfo', 'clientAlias',
   'DEFAULT_SETTINGS', 'BASIC_PLAN_OPTIONS', 'RIDER_PLAN_OPTIONS', 'AIA_GAP_PRODUCT_OPTIONS', 'PROJECT_DEFS', 'PROJECT_CLOSED',
+  'APPOINTMENT_TYPES', 'appointmentStart', 'appointmentEnd',
   'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_ROW_ID'];
 const decls = new Map();
 for (const node of parse(code, { ecmaVersion: 'latest', sourceType: 'script' }).body) {

@@ -106,7 +106,7 @@ final class CalendarBridge {
             return nil
         case "ownEvents":
             return try ownEvents().map { e -> [String: Any] in
-                ["tag": tag(e)!, "eventId": e.eventIdentifier ?? "", "title": e.title ?? "", "notes": e.notes ?? "", "start": ms(e.startDate), "end": ms(e.endDate), "date": e.isAllDay ? Self.day.string(from: e.startDate) : ""]
+                ["tag": tag(e)!, "eventId": e.eventIdentifier ?? "", "title": e.title ?? "", "notes": e.notes ?? "", "location": e.location ?? "", "start": ms(e.startDate), "end": ms(e.endDate), "date": e.isAllDay ? Self.day.string(from: e.startDate) : ""]
             }
         case "saveOwn":
             guard let t = a["tag"] as? String, let link = Self.tagURL(t), let c = try ownCalendar(create: true) else { throw Failure("The entry could not be saved.") }
@@ -121,8 +121,10 @@ final class CalendarBridge {
                 if old == nil { e.addAlarm(EKAlarm(relativeOffset: 9 * 3600)) }
             } else {
                 e.isAllDay = false; e.startDate = try date(a["start"]); e.endDate = try date(a["end"])
+                if old == nil { for s in a["alerts"] as? [NSNumber] ?? [] { e.addAlarm(EKAlarm(relativeOffset: s.doubleValue)) } }
             }
-            e.availability = .free
+            if let place = a["location"] as? String { e.location = place.isEmpty ? nil : place }
+            e.availability = a["busy"] as? Bool == true ? .busy : .free
             try store.save(e, span: .thisEvent, commit: true)
             return nil
         case "deleteOwn":

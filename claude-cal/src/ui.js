@@ -35,17 +35,38 @@
 
   /* ---- state ---- */
   const S = { tab: 'appointments', access: null, signedIn: null, busy: false, error: '', message: '', clients: [], settings: { ...Aegis.DEFAULT_SETTINGS },
-    calendars: [], events: [], own: [], items: [], follow: [], kept: [], selected: null, showAll: false, lastSync: null };
-  let P = { calendars: null, followOn: false, reviews: false, auto: false, events: {}, follow: {}, lastProducts: {} };
+    calendars: [], events: [], own: [], items: [], follow: [], kept: [], apptKept: [], selected: null, showAll: false, lastSync: null };
+  let P = { calendars: null, followOn: false, reviews: false, auto: false, events: {}, follow: {}, appts: {}, lastProducts: {} };
   const savePrefs = () => bridge('saveState', { value: JSON.stringify(P) });
   const pref = (key) => (P.events[key] = P.events[key] || {});
 
+  function planAppts() {
+    const existing = S.own.filter(o => o.tag.startsWith('appt/')).map(o => ({ ...o, id: o.tag.slice(5) }));
+    const others = S.events.map(e => {
+      const p = P.events[e.key] || {}, m = Core.matchClient(e, S.clients);
+      return { start: e.start, clientId: p.clientId || (m.client && m.client.id) };
+    });
+    const plan = Core.planAppointments(Core.collectAppointments(S.clients), existing, P.appts, others, S.clients.length > 0, Date.now());
+    S.apptKept = plan.kept;
+    return plan;
+  }
+  // Appointments scheduled in Aegis live in the Claude Cal calendar, shown where they really are now.
+  function apptEvents() {
+    const skip = new Set(planAppts().kept.filter(k => k.why !== 'moved').map(k => k.id));
+    return Core.collectAppointments(S.clients).filter(a => a.end >= Date.now() && !skip.has(a.id)).map(a => {
+      const o = S.own.find(x => x.tag === `appt/${a.id}`);
+      const now = o && P.appts[a.id] === a.sig ? { start: o.start, end: o.end } : {};
+      return { key: `appt/${a.id}`, own: true, exists: !!o, sig: a.sig, id: a.id, client: a.client, kind: a.kind, title: a.title, start: a.start, end: a.end, location: a.location, notes: o ? o.notes : '',
+        allDay: false, attendees: [], hasInvitees: false, hasAlert: true, writable: true, calendar: 'Claude Cal', ...now };
+    });
+  }
+
   function buildItems() {
-    S.items = S.events.map(event => {
+    S.items = [...S.events, ...apptEvents()].sort((a, b) => a.start - b.start).map(event => {
       const p = P.events[event.key] || {};
-      const m = Core.matchClient(event, S.clients);
-      const chosen = p.clientId && p.clientId !== 'none' ? S.clients.find(c => c.id === p.clientId) : null;
-      const client = p.clientId === 'none' ? null : chosen || m.client;
+      const m = event.own ? { client: event.client, options: [] } : Core.matchClient(event, S.clients);
+      const chosen = !event.own && p.clientId && p.clientId !== 'none' ? S.clients.find(c => c.id === p.clientId) : null;
+      const client = p.clientId === 'none' && !event.own ? null : chosen || m.client;
       const choice = p.choice || Core.defaultChoice(event, client, S.settings);
       const wanted = client ? Core.buildBlock(client, S.settings, choice) : '';
       const separate = event.hasInvitees || !event.writable;
@@ -61,17 +82,39 @@
 
   async function writeItem(item) {
     const e = item.event;
-    if (item.separate) await bridge('saveOwn', { tag: `prep/${item.key}`, title: `Prep: ${e.title}`, start: e.start, end: e.end, notes: item.wanted });
+    if (e.own) {
+      await bridge('saveOwn', { tag: e.key, title: e.title, start: e.start, end: e.end, location: e.location, busy: true, alerts: [-86400, -3600], notes: Core.writeNotes(e.notes, item.wanted) });
+      P.appts[e.id] = e.sig;
+    } else if (item.separate) await bridge('saveOwn', { tag: `prep/${item.key}`, title: `Prep: ${e.title}`, start: e.start, end: e.end, notes: item.wanted });
     else await bridge('writeNotes', { eventId: e.eventId, start: e.start, expected: e.notes, notes: Core.writeNotes(e.notes, item.wanted) });
     Object.assign(pref(item.key), { clientId: item.client.id, choice: item.choice, written: item.wanted });
     await savePrefs();
   }
   async function clearItem(item) {
     const e = item.event;
-    if (Core.readNotes(e.notes).block && e.writable) await bridge('writeNotes', { eventId: e.eventId, start: e.start, expected: e.notes, notes: Core.readNotes(e.notes).own });
+    if (e.own) await bridge('saveOwn', { tag: e.key, title: e.title, start: e.start, end: e.end, location: e.location, busy: true, notes: Core.readNotes(e.notes).own });
+    else if (Core.readNotes(e.notes).block && e.writable) await bridge('writeNotes', { eventId: e.eventId, start: e.start, expected: e.notes, notes: Core.readNotes(e.notes).own });
     if (item.prep && !item.exposed) await bridge('deleteOwn', { tag: item.prep.tag });
     delete pref(item.key).written;
     await savePrefs();
+  }
+
+  async function applyAppts() {
+    const plan = planAppts();
+    for (const w of [...plan.create, ...plan.update]) {
+      const key = `appt/${w.id}`, p = pref(key), o = S.own.find(x => x.tag === key), notes = o ? o.notes : '';
+      // A different type of appointment needs a fresh agenda and gaps.
+      if (!p.choice || p.choice.kind !== w.kind) p.choice = { ...Core.defaultChoice(w, w.client, S.settings), products: (p.choice || {}).products || {}, extra: (p.choice || {}).extra || '' };
+      const block = Core.buildBlock(w.client, S.settings, p.choice);
+      const mine = !o || (p.written && Core.noteState(notes, block, p.written) !== 'edited'); // leave notes changed by hand alone
+      await bridge('saveOwn', { tag: key, title: w.title, start: w.start, end: w.end, location: w.location, busy: true, alerts: [-86400, -3600], notes: mine ? Core.writeNotes(notes, block) : notes });
+      if (mine) p.written = block;
+      P.appts[w.id] = w.sig;
+      await savePrefs();
+    }
+    for (const e of plan.remove) { await bridge('deleteOwn', { tag: e.tag, eventId: e.eventId }); delete P.appts[e.id]; delete P.events[e.tag]; }
+    if (plan.remove.length) await savePrefs();
+    return plan.create.length + plan.update.length + plan.remove.length;
   }
 
   function planFollow() {
@@ -113,7 +156,8 @@
     try {
       await read();
       if (write && P.calendars) {
-        let n = 0;
+        let n = await applyAppts();
+        if (n) { S.own = await bridge('ownEvents'); buildItems(); }
         const problems = [];
         for (const item of S.items) {
           const moved = item.prep && item.separate && (item.prep.start !== item.event.start || item.prep.end !== item.event.end);
@@ -179,7 +223,8 @@
     if (S.signedIn === null) return [welcome('Claude Cal', S.error || 'Reading Aegis and your calendar…', S.error && h('button', { className: 'primary', onclick: () => sync(false) }, 'Try again'))];
     if (!P.calendars) return [welcome('Which calendars hold client appointments?', 'Notes are only added to appointments in the calendars you tick. Leave out any calendar you share, because other people on it can read the notes.', calendarPicker(true))];
     const tab = (id, label, n) => h('button', { className: S.tab === id ? 'tab on' : 'tab', onclick: () => { S.tab = id; render(); } }, label, n ? h('span', { className: 'count' }, n) : null);
-    const tips = Core.calendarTips(S.items);
+    const KEPT = { moved: 'You moved this in Apple Calendar. Change it in Aegis too.', deleted: 'You deleted this in Apple Calendar. Cancel it in Aegis too.' };
+    const tips = [...S.apptKept.filter(k => KEPT[k.why]).map(k => ({ title: k.title, start: k.start, text: KEPT[k.why] })), ...Core.calendarTips(S.items)];
     return [
       h('header', {}, h('h1', {}, 'Claude Cal'),
         h('nav', {}, tab('appointments', 'Appointments', S.items.filter(i => i.client && i.state !== 'same').length), tab('follow', 'Follow-ups', S.follow.length), tab('tips', 'Suggestions', tips.length), tab('settings', 'Settings')),
@@ -219,7 +264,7 @@
         h('span', { className: 'when' }, i.event.allDay ? 'All day' : time(i.event.start)), h('span', { className: 'what' }, h('b', {}, i.event.title || 'Untitled'), h('small', {}, i.client ? `${i.client.name} · ${i.choice.kind}` : 'No client chosen')),
         h('span', { className: `pill ${tone}` }, label)));
     }
-    if (!shown.length) list.append(h('p', { className: 'empty' }, `No client appointments in the next ${LOOK_AHEAD / 7} weeks. An appointment appears here when its title has the client's name.`));
+    if (!shown.length) list.append(h('p', { className: 'empty' }, `No client appointments in the next ${LOOK_AHEAD / 7} weeks. Schedule one from the client's page in Aegis, or put the client's name in the title in Apple Calendar.`));
     if (hidden) list.append(h('button', { className: 'link', onclick: () => { S.showAll = !S.showAll; render(); } }, S.showAll ? 'Hide other events' : `Show ${hidden} other ${hidden === 1 ? 'event' : 'events'}`));
     const item = S.items.find(i => i.key === S.selected);
     return h('main', { className: 'split' }, list, item ? detail(item) : h('div', { className: 'detail' }, h('p', { className: 'empty' }, 'Choose an appointment to prepare for it.')));
@@ -229,7 +274,7 @@
     const e = item.event, c = item.client;
     const change = (patch, redraw = true) => {
       const p = pref(item.key);
-      p.choice = { ...item.choice, ...patch }; if (c) p.clientId = c.id;
+      p.choice = { ...item.choice, ...patch }; if (c && !item.event.own) p.clientId = c.id;
       savePrefs(); buildItems();
       item = S.items.find(i => i.key === item.key);
       if (redraw) render(); else { preview.textContent = item.wanted; }
@@ -240,7 +285,7 @@
     if (!c) who.value = (P.events[item.key] || {}).clientId === 'none' ? 'none' : '';
     const box = h('div', { className: 'detail' }, h('h2', {}, e.title || 'Untitled'),
       h('p', { className: 'muted' }, dayName(e.start), e.allDay ? '' : `, ${time(e.start)} to ${time(e.end)}`, e.location ? ` · ${e.location}` : '', ` · ${e.calendar}`),
-      h('div', { className: 'pair' }, h('label', { className: 'field' }, 'Client', who),
+      h('div', { className: 'pair' }, e.own ? h('div', { className: 'field' }, 'Client', h('span', {}, `${c.name}, scheduled in Aegis`)) : h('label', { className: 'field' }, 'Client', who),
         c ? h('label', { className: 'field' }, 'Type of appointment', h('select', { onchange: (ev) => { const kind = ev.target.value; change({ kind, gapIds: Core.defaultGapIds(kind, Core.usableGaps(c, S.settings)) }); } }, Core.KINDS.map(k => h('option', { selected: k === item.choice.kind }, k)))) : null));
     if (!c) {
       if (item.maybe.length) box.append(h('p', {}, 'Could be with:'), h('div', { className: 'choices' }, item.maybe.slice(0, 6).map(m => h('button', { onclick: () => setClient(m.id) }, m.name))));
@@ -289,7 +334,7 @@
   function settings() {
     return h('main', { className: 'page' }, h('h2', {}, 'Calendars with client appointments'), h('p', { className: 'muted' }, 'Leave out any calendar you share, because other people on it can read the notes.'), calendarPicker(false),
       h('h2', {}, 'Sync'), h('label', { className: 'inline' }, h('input', { type: 'checkbox', checked: P.auto, onchange: (e) => { P.auto = e.target.checked; savePrefs(); } }), 'Sync every 15 minutes while Claude Cal is open'),
-      h('p', { className: 'muted' }, 'Only follow-ups and appointments you have already added are updated. Claude Cal reads Aegis and never changes it.'),
+      h('p', { className: 'muted' }, 'Syncing adds appointments you schedule in Aegis, and updates follow-ups and notes you have already added. Claude Cal reads Aegis and never changes it.'),
       h('button', { onclick: async () => { await bridge('saveSession', { value: '' }); session = null; S.signedIn = false; S.clients = []; S.items = []; render(); } }, 'Sign out of Aegis'));
   }
 

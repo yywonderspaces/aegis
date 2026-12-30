@@ -36,6 +36,19 @@ const assert = require('node:assert/strict');
   await db(() => { demo.events.splice(2, 1); }); await sync();
   assert.ok(!(await db(() => demo.own.some(o => o.tag.startsWith('prep/')))), 'cancelled appointment removes its prep entry');
 
+  // scheduled in Aegis: created, given new details, moved by hand, then cancelled
+  const appt = () => db(() => demo.own.find(o => o.tag === 'appt/a1'));
+  await db(() => { const d = new Date(Date.now() + 9 * 86400000).toLocaleDateString('en-CA'); demo.clients[2].appointments = [{ id: 'a1', date: d, time: '10:00', minutes: 60, type: 'Estate planning', location: 'Bishan' }]; }); await sync();
+  const a1 = await appt();
+  assert.ok(a1 && a1.title === 'Estate planning: Lim Hui Fen' && a1.notes.includes('Type: Estate planning') && a1.location === 'Bishan', JSON.stringify(a1));
+  await p.click('.row:has-text("Estate planning: Lim")'); await shot('from-aegis');
+  await db(() => { demo.own.find(o => o.tag === 'appt/a1').notes += '\n\nMy own line'; demo.clients[2].appointments[0].time = '14:00'; }); await sync();
+  assert.ok((await appt()).start === a1.start + 4 * 3600000 && (await appt()).notes.includes('My own line'), 'rescheduling keeps own notes');
+  await db(() => { demo.own.find(o => o.tag === 'appt/a1').start += 1800000; }); const moved = (await appt()).start; await sync();
+  assert.equal((await appt()).start, moved, 'a move made in Apple Calendar is kept');
+  await db(() => { demo.clients[2].appointments = []; }); await sync();
+  assert.equal(await appt(), undefined, 'cancelling in Aegis removes it');
+
   await p.click('.tab:has-text("Follow-ups")'); await shot('followups'); await p.click('text=Add to my calendar'); await idle();
   assert.equal(await db(() => demo.own.length), 3);
   await sync(); assert.equal(await db(() => demo.own.length), 3, 'no duplicates');

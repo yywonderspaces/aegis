@@ -69,3 +69,23 @@ test('follow-up plan: creates, updates, removes, and respects changes made by ha
   assert.deepEqual(counts(Core.planFollowUps([], [e], mem, true)), [0, 0, 1, 0]);
   assert.deepEqual(counts(Core.planFollowUps([], [e], mem, false)), [0, 0, 0, 0]);
 });
+test('appointments from Aegis: created, changed, cancelled, and hand changes respected', () => {
+  const now = Date.parse('2027-01-01T00:00:00+08:00');
+  const appt = { id: 'p1', date: '2027-01-05', time: '10:00', minutes: 90, type: 'Annual review', location: 'Tampines' };
+  const [w] = Core.collectAppointments([{ ...tan, appointments: [appt, { id: 'bad', date: '', time: '' }] }]);
+  assert.equal(new Date(w.start).toISOString(), '2027-01-05T02:00:00.000Z');
+  assert.equal(w.end - w.start, 90 * 60000);
+  const e = { id: 'p1', start: w.start, end: w.end, title: w.title, location: w.location }, mem = { p1: w.sig };
+  const counts = (p) => [p.create.length, p.update.length, p.remove.length, p.kept.map(k => k.why).join()];
+  const plan = (ws, es, m, others = [], del = true, t = now) => counts(Core.planAppointments(ws, es, m, others, del, t));
+  assert.deepEqual(plan([w], [], {}), [1, 0, 0, '']);
+  assert.deepEqual(plan([w], [e], mem), [0, 0, 0, '']);
+  assert.deepEqual(plan([w], [e], { p1: 'older' }), [0, 0, 0, '']);
+  assert.deepEqual(plan([{ ...w, start: w.start + 1, sig: 'new' }], [e], mem), [0, 1, 0, '']);
+  assert.deepEqual(plan([w], [{ ...e, start: w.start + 1 }], mem), [0, 0, 0, 'moved']);
+  assert.deepEqual(plan([w], [], mem), [0, 0, 0, 'deleted']);
+  assert.deepEqual(plan([w], [], {}, [{ clientId: 'a', start: w.start }]), [0, 0, 0, 'already']);
+  assert.deepEqual(plan([], [e], mem), [0, 0, 1, '']);
+  assert.deepEqual(plan([], [e], mem, [], false), [0, 0, 0, '']);
+  assert.deepEqual(plan([], [e], mem, [], true, w.end + 1), [0, 0, 0, '']);
+});
