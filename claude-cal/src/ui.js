@@ -236,8 +236,8 @@
     };
     const setClient = (id) => { const p = pref(item.key); p.clientId = id; delete p.choice; savePrefs(); buildItems(); render(); };
     const names = [...S.clients].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-    const who = h('select', { onchange: (ev) => setClient(ev.target.value) }, h('option', { value: 'none' }, 'Not a client appointment'), names.map(n => h('option', { value: n.id, selected: c && n.id === c.id }, n.name)));
-    if (!c) who.value = 'none';
+    const who = h('select', { onchange: (ev) => setClient(ev.target.value) }, !c && (P.events[item.key] || {}).clientId !== 'none' ? h('option', { value: '' }, 'Choose a client') : null, h('option', { value: 'none' }, 'Not a client appointment'), names.map(n => h('option', { value: n.id, selected: c && n.id === c.id }, n.name)));
+    if (!c) who.value = (P.events[item.key] || {}).clientId === 'none' ? 'none' : '';
     const box = h('div', { className: 'detail' }, h('h2', {}, e.title || 'Untitled'),
       h('p', { className: 'muted' }, dayName(e.start), e.allDay ? '' : `, ${time(e.start)} to ${time(e.end)}`, e.location ? ` · ${e.location}` : '', ` · ${e.calendar}`),
       h('div', { className: 'pair' }, h('label', { className: 'field' }, 'Client', who),
