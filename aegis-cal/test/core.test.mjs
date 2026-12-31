@@ -96,3 +96,13 @@ test('notes written under the old name are taken over, not doubled', () => {
   assert.equal(Core.noteState(notes.replace('\nA\n', '\nmine\n'), now, old), 'edited');
   assert.equal(Core.noteState(now, now, old), 'same');
 });
+
+test('birthdays are optional, upcoming only, and handle 29 February', () => {
+  const today = Aegis.todayISO(), md = today.slice(4), y = Number(today.slice(0, 4));
+  const clients = [{ id: 'a', name: 'Tan Wei Ming', dob: `1990${md === '-02-29' ? '-03-01' : md}` }, { id: 'b', name: 'No Date' }, { id: 'c', name: 'Leap', dob: '1992-02-29' }];
+  assert.equal(Core.collectFollowUps(clients, {}).length, 0);
+  const f = Core.collectFollowUps(clients, {}, { birthdays: true });
+  const a = f.find(x => x.id === 'bday-a');
+  assert.ok(a.date >= today && a.notes.startsWith(`Turns ${y - 1990}`), JSON.stringify(a));
+  for (const x of f) assert.ok(!Number.isNaN(Date.parse(x.date)) && new Date(x.date).toISOString().startsWith(x.date));
+});

@@ -36,7 +36,7 @@
   /* ---- state ---- */
   const S = { tab: 'appointments', access: null, signedIn: null, busy: false, error: '', message: '', clients: [], settings: { ...Aegis.DEFAULT_SETTINGS },
     calendars: [], events: [], own: [], items: [], follow: [], kept: [], apptKept: [], selected: null, showAll: false, lastSync: null };
-  let P = { calendars: null, followOn: false, reviews: false, auto: false, events: {}, follow: {}, appts: {}, lastProducts: {} };
+  let P = { calendars: null, followOn: false, reviews: false, birthdays: false, auto: false, events: {}, follow: {}, appts: {}, lastProducts: {} };
   const savePrefs = () => bridge('saveState', { value: JSON.stringify(P) });
   const pref = (key) => (P.events[key] = P.events[key] || {});
 
@@ -118,7 +118,7 @@
   }
 
   function planFollow() {
-    const wanted = Core.collectFollowUps(S.clients, S.settings, { reviews: P.reviews });
+    const wanted = Core.collectFollowUps(S.clients, S.settings, { reviews: P.reviews, birthdays: P.birthdays });
     const existing = S.own.filter(o => o.tag.startsWith('follow/')).map(o => ({ ...o, id: o.tag.slice(7) }));
     S.follow = wanted;
     const plan = Core.planFollowUps(wanted, existing, P.follow, S.clients.length > 0);
@@ -324,7 +324,8 @@
     return h('main', { className: 'page' }, h('h2', {}, 'Follow-ups from Aegis'),
       h('p', { className: 'muted' }, P.followOn ? 'These are all-day entries in your Aegis Cal calendar with a 9 am alert. They change when Aegis changes.' : 'Follow-up dates from Referrals and Projects. Turn this on to put them in a new calendar named Aegis Cal, with a 9 am alert.'),
       h('div', { className: 'actions' }, h('button', { className: P.followOn ? '' : 'primary', disabled: S.busy, onclick: () => { P.followOn = !P.followOn; savePrefs(); P.followOn ? sync(true) : render(); } }, P.followOn ? 'Stop updating' : 'Add to my calendar'),
-        h('label', { className: 'inline' }, h('input', { type: 'checkbox', checked: P.reviews, onchange: (e) => { P.reviews = e.target.checked; savePrefs(); planFollow(); render(); } }), 'Also reviews due in the next two months')),
+        h('label', { className: 'inline' }, h('input', { type: 'checkbox', checked: P.reviews, onchange: (e) => { P.reviews = e.target.checked; savePrefs(); planFollow(); render(); } }), 'Also reviews due in the next two months'),
+        h('label', { className: 'inline' }, h('input', { type: 'checkbox', checked: P.birthdays, onchange: (e) => { P.birthdays = e.target.checked; savePrefs(); planFollow(); render(); } }), 'Also birthdays in the next two months')),
       S.follow.length ? S.follow.map(f => h('div', { className: 'card' }, h('b', {}, f.title), h('small', {}, Aegis.fmtDate(f.date), kept[f.id] ? (kept[f.id].why === 'moved' ? ` · You moved this to ${Aegis.fmtDate(kept[f.id].movedTo)}. Change it in Aegis too.` : ' · You deleted this from your calendar.') : ''), h('p', {}, f.notes)))
         : h('p', { className: 'empty' }, 'No open follow-up dates in Aegis.'));
   }
