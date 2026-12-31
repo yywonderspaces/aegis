@@ -203,6 +203,15 @@ const Core = (() => {
         if (due >= today && due <= horizon) out.push({ id: `rev-${c.id}`, due, date: due, title: `Review due ${c.name}`, notes: `Last review ${Aegis.fmtDate(c.lastReviewDate)}` });
       }
     }
+    if (opts.birthdays) {
+      const horizon = Aegis.addMonthsISO(today, 2);
+      for (const c of clients) {
+        if (!isDate(c.dob) || c.dob > today) continue;
+        const inYear = (y) => (c.dob.endsWith('-02-29') && new Date(Date.UTC(y, 1, 29)).getUTCMonth() !== 1 ? `${y}-03-01` : `${y}${c.dob.slice(4)}`);
+        const year = Number(today.slice(0, 4)), date = inYear(year) >= today ? inYear(year) : inYear(year + 1);
+        if (date <= horizon) out.push({ id: `bday-${c.id}`, due: date, date, title: `Birthday: ${c.name}`, notes: `Turns ${Number(date.slice(0, 4)) - Number(c.dob.slice(0, 4))}. Aegis can draft the message.` });
+      }
+    }
     return out.sort((a, b) => a.date.localeCompare(b.date));
   }
   // existing: events Aegis Cal made, [{ id, date, title, notes }]. memory: { id: { due, date } } as last written.
