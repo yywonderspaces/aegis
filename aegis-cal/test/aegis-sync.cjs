@@ -83,6 +83,37 @@ const reset = () => { online = true; row = { updated_at: '2026-01-01T00:00:00.1+
   await old.goto('http://aegis.test/#/clients'); await old.waitForTimeout(1200); await old.getByText("Add this device's data").click(); await old.waitForTimeout(1200);
   assert.equal(row.data.clients.length, 3); assert.equal(await old.evaluate(() => localStorage.aegis_cache_clients), undefined);
 
+  // new year: last year's table is kept whole, a new one starts with the unfinished cases, once a year
+  reset();
+  const y = Number(day(0).slice(0, 4)), kase = (id, status, dateInforced = '') => ({ id, status, dateInforced, clientName: id, plan: '', planShortform: 'CSS', firstYearFyc: '100' });
+  const before = [kase('past', '4 - Inforced', `${y - 1}-03-01`), kase('now', '4 - Inforced', `${y}-01-01`), kase('undated', '4 - Inforced'), kase('post', '5 - Postponed'), kase('sub', '3 - Submitted')];
+  row.data.settings.businessTracking = { productionByYear: { [y - 1]: {} }, fourQuadrant: { closing: [{ id: 'q', name: 'Old note' }], closedPostponed: [{ id: 'd', name: 'Done deal' }] }, masterCases: before,
+    projects: { sgChildSupport: { byClient: { a: { status: 'Meeting set' }, b: { status: 'Not now' } } } }, giftingRecords: [{ id: 'g', occasion: 'Chinese New Year', year: y - 1, clientId: 'a', remarks: 'Old gift' }] };
+  row.data.clients[0].relationships = [{ type: 'Father of', relatedClientId: 'k' }]; row.data.clients.push(person('k', 'Test Kid', { dob: `${y - 5}-06-01` }));
+  const ny = await open({ viewport: { width: 1440, height: 900 } }), ny2 = await open({ viewport: { width: 1440, height: 900 } });
+  await Promise.all([ny.go('#/tracking'), ny2.go('#/tracking')]); await ny.waitForTimeout(1500);
+  const bt = () => row.data.settings.businessTracking, ids = (l) => l.map(c => c.id).sort(), find = (id) => bt().masterCases.find(c => c.id === id);
+  assert.deepEqual(bt().masterCasesByYear[y - 1], before); assert.deepEqual(ids(bt().masterCases), ['now', 'post', 'sub']);
+  assert.equal(find('post').status, '2 - Already Open'); assert.equal(bt().masterCasesYear, y); assert.equal(bt().fourQuadrantByYear[y - 1].closing[0].name, 'Old note');
+  assert.deepEqual(Object.keys(bt().projects.sgChildSupport.byClient), ['a']); assert.equal(Object.keys(bt().projectsByYear[y - 1].sgChildSupport.byClient).length, 2);
+  assert.equal(bt().fourQuadrant.closing.length, 1); assert.equal(bt().fourQuadrant.closedPostponed.length, 0);
+  const year = ny.locator('select').filter({ hasText: String(y - 1) }).first(), pick = async (n) => { await year.selectOption(String(n)); await ny.waitForTimeout(300); };
+  const tile = (l) => ny.locator('.kpi-tile', { has: ny.getByText(l, { exact: true }) }).locator('.kpi-tv').innerText();
+  assert.equal(await tile('Cases (Pipeline)'), '1'); assert.equal(await tile('Postponed Cases'), '0');
+  await pick(y - 1); assert.equal(await tile('Total Cases'), '1'); assert.equal(await tile('Postponed Cases'), '1'); assert.equal(await tile('CareShield FYC'), '$100');
+  await ny.getByRole('button', { name: 'Add case' }).click(); await ny.waitForTimeout(900);
+  assert.equal(bt().masterCasesByYear[y - 1].length, 6, 'a past year can still be corrected'); assert.equal(bt().masterCases.length, 3);
+  const tab = async (n) => { await ny.locator('.track-tabs button', { hasText: n }).click(); await ny.waitForTimeout(300); }, shows = (v) => ny.locator(`input[value="${v}"]`).count();
+  await tab('Four Quadrant'); assert.equal(await shows('Done deal'), 1); await pick(y); assert.equal(await shows('Done deal'), 0); assert.equal(await shows('Old note'), 1);
+  await tab('Gifting'); assert.equal(await shows('Old gift'), 0); await pick(y - 1); assert.equal(await shows('Old gift'), 1);
+  await tab('Projects'); assert.ok(await ny.getByText('1 child · age').count()); await ny.locator('.kb-move').first().selectOption('Case opened'); await ny.waitForTimeout(900);
+  assert.equal(bt().projectsByYear[y - 1].sgChildSupport.byClient.a.status, 'Case opened'); assert.equal(bt().projects.sgChildSupport.byClient.a.status, 'Meeting set');
+  await tab('IDA Tracking'); await tab('Overview');
+  await ny.getByRole('button', { name: '+ New Year' }).click(); await ny.waitForTimeout(900); await tab('Projects'); assert.ok(await ny.getByText(/Starts on 1 January/).count()); await tab('Overview');
+  assert.equal(bt().masterCases.length, 3, 'no duplicates'); assert.equal(await ny.getByRole('button', { name: 'Add case' }).count(), 0);
+  row.data = structuredClone(row.data); find('post').status = '5 - Postponed'; row.updated_at = 'later';
+  await ny.go('#/tracking'); await ny.waitForTimeout(900); assert.equal(find('post').status, '5 - Postponed', 'only once a year');
+
   // screens
   const shots = process.argv[2], shot = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` });
   reset(); await ph.go('');
